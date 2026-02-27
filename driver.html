@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Driver Demo - Loei</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<style>
+body { margin:0; font-family:Arial; position:relative; }
+#map { height:100vh; width:100%; }
+
+.logout-btn{
+  position:absolute; top:20px; right:20px;
+  z-index:9999; background:red; color:white;
+  border:none; padding:8px 14px; border-radius:6px;
+}
+
+.panel{
+  position:absolute; bottom:20px; left:50%;
+  transform:translateX(-50%);
+  background:white; width:420px; padding:20px;
+  border-radius:12px; box-shadow:0 5px 20px rgba(0,0,0,0.3);
+  z-index:9999;
+}
+
+button{
+  width:100%; padding:10px; margin-top:8px;
+  border:none; border-radius:6px; cursor:pointer;
+}
+
+.start{ background:#2d5be3; color:white; }
+.stop{ background:#d9534f; color:white; }
+.accept{ background:green; color:white; }
+.finish{ background:#444; color:white; }
+
+.stats{
+  margin-top:10px; font-size:14px;
+  background:#f3f3f3; padding:8px; border-radius:6px;
+}
+</style>
+</head>
+<body>
+
+<button class="logout-btn" onclick="location.href='login.html'">Logout</button>
+
+<div id="map"></div>
+
+<div class="panel">
+  <h3>ระบบคนขับ (จำลอง จ.เลย)</h3>
+
+  <div id="jobInfo">กดเริ่มจำลองงาน</div>
+
+  <button class="start" onclick="startAutoJobs()">เริ่มจำลองงาน</button>
+  <button class="stop" onclick="stopAutoJobs()">ปิดระบบจำลอง</button>
+
+  <button class="accept" onclick="acceptNearest()">รับงานที่ใกล้ที่สุด (10-20 กม.)</button>
+  <button class="finish" onclick="finishJob()">จบงาน</button>
+
+  <div class="stats">
+    งานวันนี้: <span id="jobCount">0</span><br>
+    รายได้สะสม: <span id="income">0</span> บาท
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+
+let map = L.map('map').setView([17.49,101.72],13);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  attribution:'© OpenStreetMap'
+}).addTo(map);
+
+let driverPos = [17.49,101.72];
+L.marker(driverPos).addTo(map).bindPopup("ตำแหน่งคนขับ");
+
+let jobs = [];
+let routeLine = null;
+let income = 0;
+let jobCount = 0;
+let currentJob = null;
+let autoJobInterval = null; // สำคัญ
+
+/* ========================
+   สุ่มงานในเขตเมืองเลย
+======================== */
+function randomLoei(){
+  let lat = 17.43 + Math.random()*(17.53-17.43);
+  let lng = 101.69 + Math.random()*(101.75-101.69);
+  return [lat,lng];
+}
+
+function createJob(){
+  let coord = randomLoei();
+  let price = Math.floor(Math.random()*150)+100;
+
+  let marker = L.marker(coord).addTo(map)
+    .bindPopup("งานใหม่ "+price+" บาท");
+
+  jobs.push({coord, price, marker});
+}
+
+/* ========================
+   เริ่มจำลอง
+======================== */
+function startAutoJobs(){
+
+  if(autoJobInterval){
+    alert("ระบบจำลองกำลังทำงานอยู่");
+    return;
+  }
+
+  document.getElementById("jobInfo").innerHTML="ระบบจำลองกำลังทำงาน...";
+
+  autoJobInterval = setInterval(()=>{
+    createJob();
+  },4000); // ทุก 4 วิ
+}
+
+/* ========================
+   ปิดระบบจำลอง
+======================== */
+function stopAutoJobs(){
+
+  if(autoJobInterval){
+    clearInterval(autoJobInterval);
+    autoJobInterval = null;
+    document.getElementById("jobInfo").innerHTML="ปิดระบบจำลองแล้ว";
+  }
+}
+
+/* ========================
+   สุ่มปลายทางไกล 10–20 กม.
+======================== */
+function randomFarDestination(start){
+
+  let distanceKm = 10 + Math.random()*10;
+  let delta = distanceKm / 111;
+  let angle = Math.random()*2*Math.PI;
+
+  let newLat = start[0] + delta*Math.cos(angle);
+  let newLng = start[1] + delta*Math.sin(angle);
+
+  return [newLat,newLng];
+}
+
+/* ========================
+   รับงานใกล้ที่สุด
+======================== */
+function acceptNearest(){
+
+  if(jobs.length===0){
+    alert("ไม่มีงาน");
+    return;
+  }
+
+  let nearest = null;
+  let minDist = Infinity;
+
+  jobs.forEach(job=>{
+    let dist = map.distance(driverPos, job.coord);
+    if(dist < minDist){
+      minDist = dist;
+      nearest = job;
+    }
+  });
+
+  currentJob = nearest;
+
+  let farDestination = randomFarDestination(driverPos);
+  drawLongRoute(driverPos, farDestination, nearest.price);
+}
+
+/* ========================
+   วาดเส้นทาง
+======================== */
+function drawLongRoute(start,dest,price){
+
+  let url = `https://router.project-osrm.org/route/v1/driving/${start[1]},${start[0]};${dest[1]},${dest[0]}?overview=full&geometries=geojson`;
+
+  fetch(url)
+  .then(res=>res.json())
+  .then(data=>{
+
+    if(routeLine) map.removeLayer(routeLine);
+
+    let route = data.routes[0];
+
+    routeLine = L.geoJSON(route.geometry,{
+      style:{color:'green', weight:5}
+    }).addTo(map);
+
+    let distanceKm = (route.distance/1000).toFixed(2);
+
+    document.getElementById("jobInfo").innerHTML=
+      `รับงานแล้ว<br>
+       ระยะทางจำลอง: ${distanceKm} กม.<br>
+       รายได้: ${price} บาท`;
+
+  });
+}
+
+/* ========================
+   จบงาน
+======================== */
+function finishJob(){
+
+  if(!currentJob){
+    alert("ยังไม่ได้รับงาน");
+    return;
+  }
+
+  income += currentJob.price;
+  jobCount++;
+
+  document.getElementById("income").innerText=income;
+  document.getElementById("jobCount").innerText=jobCount;
+
+  map.removeLayer(currentJob.marker);
+  currentJob = null;
+
+  document.getElementById("jobInfo").innerHTML="รอรับงานใหม่...";
+}
+
+</script>
+</body>
+</html>

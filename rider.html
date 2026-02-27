@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>เรียกรถ</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<style>
+body{
+  margin:0;
+  font-family:Arial, sans-serif;
+}
+
+#map{
+  height:100vh;
+  width:100%;
+}
+
+/* ปุ่ม logout */
+.logout-btn{
+  position:absolute;
+  top:15px;
+  right:15px;
+  z-index:1000;
+  background:#e74c3c;
+  color:white;
+  border:none;
+  padding:8px 16px;
+  border-radius:6px;
+  font-size:14px;
+  cursor:pointer;
+}
+
+.logout-btn:hover{
+  background:#c0392b;
+}
+
+/* กล่องควบคุม */
+.panel{
+  position:absolute;
+  bottom:20px;
+  left:50%;
+  transform:translateX(-50%);
+  background:white;
+  padding:20px;
+  width:340px;
+  border-radius:12px;
+  box-shadow:0 5px 20px rgba(0,0,0,0.3);
+  z-index:1000;
+}
+
+select, .panel button{
+  width:100%;
+  padding:10px;
+  margin-top:8px;
+  border-radius:6px;
+}
+
+.panel button{
+  background:#2d5be3;
+  color:white;
+  border:none;
+  cursor:pointer;
+}
+
+.result{
+  margin-top:10px;
+  font-size:14px;
+}
+</style>
+</head>
+<body>
+
+<button class="logout-btn" onclick="logout()">Logout</button>
+
+<div id="map"></div>
+
+<div class="panel">
+  <h3>เรียกรถ</h3>
+
+  <select id="carType">
+    <option value="5">รถธรรมดา</option>
+    <option value="8">รถ SUV</option>
+    <option value="12">รถ VIP</option>
+  </select>
+
+  <button onclick="calculateRoute()">เรียกรถ</button>
+
+  <div class="result" id="result"></div>
+  <div class="result" id="driverInfo"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+let map=L.map('map').setView([17.4905,101.7223],13);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  attribution:'© OpenStreetMap'
+}).addTo(map);
+
+let startMarker=null;
+let endMarker=null;
+let routeLine=null;
+let driverLine=null;
+let driverMarker=null;
+let drivers=[];
+
+function logout(){
+  window.location.href="login.html";
+}
+
+/* เลือกจุด */
+map.on('click',function(e){
+  if(!startMarker){
+    startMarker=L.marker(e.latlng).addTo(map)
+      .bindPopup("จุดรับผู้โดยสาร").openPopup();
+    generateDrivers(e.latlng);
+  }
+  else if(!endMarker){
+    endMarker=L.marker(e.latlng).addTo(map)
+      .bindPopup("ปลายทาง").openPopup();
+  }
+  else{
+    resetMap();
+    startMarker=L.marker(e.latlng).addTo(map)
+      .bindPopup("จุดรับผู้โดยสาร").openPopup();
+    generateDrivers(e.latlng);
+  }
+});
+
+function resetMap(){
+  if(startMarker) map.removeLayer(startMarker);
+  if(endMarker) map.removeLayer(endMarker);
+  if(routeLine) map.removeLayer(routeLine);
+  if(driverLine) map.removeLayer(driverLine);
+  if(driverMarker) map.removeLayer(driverMarker);
+  drivers.forEach(d=>map.removeLayer(d));
+  startMarker=null;
+  endMarker=null;
+  drivers=[];
+  document.getElementById("result").innerHTML="";
+  document.getElementById("driverInfo").innerHTML="";
+}
+
+function generateDrivers(center){
+  for(let i=0;i<5;i++){
+    let lat=center.lat+(Math.random()-0.5)*0.02;
+    let lng=center.lng+(Math.random()-0.5)*0.02;
+    let marker=L.marker([lat,lng]).addTo(map)
+      .bindPopup("คนขับ #"+(i+1));
+    drivers.push(marker);
+  }
+}
+
+function calculateRoute(){
+
+  if(!startMarker||!endMarker){
+    alert("กรุณาเลือกจุดรับและปลายทาง");
+    return;
+  }
+
+  let start=startMarker.getLatLng();
+  let end=endMarker.getLatLng();
+
+  let url=`https://router.project-osrm.org/route/v1/driving/${start.lng},${start.lat};${end.lng},${end.lat}?overview=full&geometries=geojson`;
+
+  fetch(url)
+  .then(res=>res.json())
+  .then(data=>{
+
+    let route=data.routes[0];
+    let distanceKm=(route.distance/1000).toFixed(2);
+    let durationMin=(route.duration/60).toFixed(0);
+
+    let carRate=document.getElementById("carType").value;
+    let price=35+(distanceKm*carRate);
+
+    if(routeLine) map.removeLayer(routeLine);
+    routeLine=L.geoJSON(route.geometry).addTo(map);
+
+    let nearestDriver=null;
+    let minDistance=Infinity;
+
+    drivers.forEach(d=>{
+      let dist=map.distance(d.getLatLng(),start);
+      if(dist<minDistance){
+        minDistance=dist;
+        nearestDriver=d;
+      }
+    });
+
+    simulateDriver(nearestDriver,start);
+    simulateDriverInfo();
+
+    document.getElementById("result").innerHTML=
+      `ระยะทาง: ${distanceKm} กม.<br>
+       เวลาเดินทาง: ${durationMin} นาที<br>
+       ค่าโดยสาร: ${price.toFixed(0)} บาท<br>
+       คนขับได้รับ: ${(price*0.8).toFixed(0)} บาท`;
+  });
+}
+
+function simulateDriver(driver,pickup){
+
+  let dPos=driver.getLatLng();
+
+  let url=`https://router.project-osrm.org/route/v1/driving/${dPos.lng},${dPos.lat};${pickup.lng},${pickup.lat}?overview=full&geometries=geojson`;
+
+  fetch(url)
+  .then(res=>res.json())
+  .then(data=>{
+
+    let route=data.routes[0];
+
+    if(driverLine) map.removeLayer(driverLine);
+    driverLine=L.geoJSON(route.geometry,{
+      style:{color:'green'}
+    }).addTo(map);
+
+    map.removeLayer(driver);
+    driverMarker=L.marker(pickup).addTo(map)
+      .bindPopup("คนขับมาถึงแล้ว").openPopup();
+  });
+}
+
+/* จำลองข้อมูลคนขับ */
+function simulateDriverInfo(){
+  const drivers=["สมชาย","อนันต์","ธีรภัทร","วรชัย","ณัฐพล"];
+  const randomName=drivers[Math.floor(Math.random()*drivers.length)];
+  const carNumber="กท "+Math.floor(Math.random()*9999);
+  const arrival=(Math.random()*5+2).toFixed(0);
+
+  document.getElementById("driverInfo").innerHTML=
+    "<b>คนขับของคุณกำลังมารับ!</b><br>"+
+    "ชื่อคนขับ: "+randomName+"<br>"+
+    "ทะเบียนรถ: "+carNumber+"<br>"+
+    "จะถึงในประมาณ: "+arrival+" นาที";
+}
+</script>
+
+</body>
+</html>

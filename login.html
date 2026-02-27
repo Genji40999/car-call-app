@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>เข้าสู่ระบบ</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: linear-gradient(to right, #1e3c72, #2a5298);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+    }
+
+    .card {
+      background: white;
+      padding: 30px;
+      border-radius: 10px;
+      width: 320px;
+      text-align: center;
+      box-shadow: 0 0 15px rgba(0,0,0,0.2);
+    }
+
+    input {
+      width: 100%;
+      padding: 10px;
+      margin: 8px 0;
+      border-radius: 5px;
+      border: 1px solid #ccc;
+    }
+
+    button {
+      width: 100%;
+      padding: 10px;
+      background: #2a5298;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #1e3c72;
+    }
+
+    .error {
+      color: red;
+      margin-top: 10px;
+      min-height: 20px;
+    }
+
+    a {
+      display: block;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="card">
+    <h2>เข้าสู่ระบบ</h2>
+
+    <input type="email" id="email" placeholder="Email">
+    <input type="password" id="password" placeholder="Password">
+
+    <button id="loginBtn">เข้าสู่ระบบ</button>
+
+    <div class="error" id="errorMsg"></div>
+
+    <a href="register.html">สมัครสมาชิก</a>
+  </div>
+
+
+  <script type="module">
+
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+    import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+    // 🔥 Firebase Config ของคุณ
+    const firebaseConfig = {
+      apiKey: "AIzaSyALICTYB-xP8ccwVyuTaQKDegyYPwrcDK4",
+      authDomain: "car-call-system.firebaseapp.com",
+      projectId: "car-call-system",
+      storageBucket: "car-call-system.appspot.com",
+      messagingSenderId: "332645814114",
+      appId: "1:332645814114:web:917db78a815e164300a63b"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const loginBtn = document.getElementById("loginBtn");
+    const errorMsg = document.getElementById("errorMsg");
+
+    loginBtn.addEventListener("click", async () => {
+
+      errorMsg.innerText = "";
+
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+
+      try {
+
+        const userCredential = await signInWithEmailAndPassword(auth, email, password);
+        const user = userCredential.user;
+
+        // ดึง role จาก Firestore
+        const docRef = doc(db, "users", user.uid);
+        const docSnap = await getDoc(docRef);
+
+        if (!docSnap.exists()) {
+          errorMsg.innerText = "ไม่พบข้อมูลผู้ใช้ใน Firestore";
+          return;
+        }
+
+        const userData = docSnap.data();
+
+        if (userData.role === "driver") {
+          window.location.href = "driver.html";
+        } else {
+          window.location.href = "rider.html";
+        }
+
+      } catch (error) {
+
+        if (error.code === "auth/user-not-found") {
+          errorMsg.innerText = "ไม่พบอีเมลนี้ในระบบ";
+        } else if (error.code === "auth/wrong-password") {
+          errorMsg.innerText = "รหัสผ่านไม่ถูกต้อง";
+        } else if (error.code === "auth/invalid-email") {
+          errorMsg.innerText = "รูปแบบอีเมลไม่ถูกต้อง";
+        } else {
+          errorMsg.innerText = "เกิดข้อผิดพลาด: " + error.message;
+        }
+
+      }
+
+    });
+
+  </script>
+
+</body>
+</html>
